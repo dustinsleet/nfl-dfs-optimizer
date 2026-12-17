@@ -195,14 +195,25 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight):
     players = df.reset_index(drop=True).copy()
-    exposure_limit = max(1, math.ceil(count * max_exposure / 100))
+    exposure_limits = {
+        i: min(100, max(0, float(players.iloc[i]["max_exposure"])))
+        for i in range(len(players))
+    }
+    minimum_exposures = {
+        i: math.ceil(count * max(0, float(players.iloc[i]["min_exposure"])) / 100)
+        for i in range(len(players))
+    }
+    maximum_exposures = {
+        i: min(count, math.floor(count * min(exposure_limits[i], max_exposure) / 100))
+        for i in range(len(players))
+    }
     exposures = {i: 0 for i in range(len(players))}
     results = []
     seen = set()
     slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
 
     for k in range(count):
-        excluded = {i for i, v in exposures.items() if v >= exposure_limit}
+        excluded = {i for i, v in exposures.items() if v >= maximum_exposures[i]}
 
         candidate = players.copy()
         if k > 0:
