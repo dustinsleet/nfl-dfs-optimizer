@@ -207,9 +207,8 @@ st.info("This first version is a DraftKings Classic prototype. It does not yet s
 uploaded = st.file_uploader("Upload DraftKings player-pool CSV", type=["csv"])
 if uploaded:
     try:
-        raw = pd.read_csv(uploaded)
-        data = normalize_columns(raw)
-        missing = [c for c in REQUIRED if c not in data.columns]
+        raw = pd.read_csv(uploaded, engine="python", on_bad_lines="warn")
+        data = normalize_columns(raw)   missing = [c for c in REQUIRED if c not in data.columns]
         if missing:
             st.error("Missing required columns: " + ", ".join(missing))
             st.write("Required: name, position, team, salary. Optional: " + ", ".join(OPTIONAL_NUMERIC))
