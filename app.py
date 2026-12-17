@@ -110,6 +110,10 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
         "TE": ["TE"], "FLEX": ["RB","WR","TE"], "DST": ["DST"]
     }
     for s in slots:
+        for i in range(n):
+            if players.iloc[i]["position"] not in eligible[s]:
+                model.Add(x[i,s] == 0)
+
         model.Add(sum(x[i,s] for i in range(n) if players.iloc[i]["position"] in eligible[s]) == 1)
     for i in range(n):
         model.Add(sum(x[i,s] for s in slots) <= 1)
