@@ -18,17 +18,41 @@ OPTIONAL_NUMERIC = [
     "ceiling_fp", "projected_ownership"
 ]
 
+
 def normalize_columns(df):
     df = df.copy()
-    df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
+    df.columns = [
+        str(c).strip().lower().replace(" ", "_")
+        for c in df.columns
+    ]
+
     aliases = {
-        "player": "name", "player_name": "name", "pos": "position",
-        "salary_usd": "salary", "opp": "opponent", "opposing_team": "opponent",
-        "dk_id": "id", "player_id": "id", "ownership": "projected_ownership",
-        "last_4_fp_avg": "last4_fp_avg", "last_8_fp_avg": "last8_fp_avg",
-        "season_avg": "season_fp_avg"
+        "player": "name",
+        "player_name": "name",
+        "pos": "position",
+        "salary_usd": "salary",
+        "opp": "opponent",
+        "opposing_team": "opponent",
+        "dk_id": "id",
+        "player_id": "id",
+        "ownership": "projected_ownership",
+        "last_4_fp_avg": "last4_fp_avg",
+        "last_8_fp_avg": "last8_fp_avg",
+        "season_avg": "season_fp_avg",
+
+        # DraftKings CSV mappings
+        "name_+_id": "name_id",
+        "roster_position": "roster_position",
+        "teamabbrev": "team",
+        "avgpointspergame": "season_fp_avg"
     }
-    return df.rename(columns={k:v for k,v in aliases.items() if k in df.columns})
+
+    df = df.rename(
+        columns={k: v for k, v in aliases.items() if k in df.columns}
+    )
+
+    return df
+
 
 def as_num(series, default=0.0):
     return pd.to_numeric(series, errors="coerce").fillna(default)
