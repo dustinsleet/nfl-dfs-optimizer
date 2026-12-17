@@ -34,7 +34,23 @@ try:
     injury_data = fetch_injury_data()
     st.success("Injury feed connected.")
     st.write("Available columns:", injury_data.columns.tolist())
-    st.write(injury_data.head())
+    st.write("Total players loaded:", len(injury_data))
+    st.write("Available columns:", injury_data.columns.tolist())
+
+    injury_columns = [
+        c for c in ["full_name", "team", "position", "injury_status", "status", "active"]
+        if c in injury_data.columns
+    ]
+
+    if "injury_status" in injury_data.columns:
+        st.write(
+            injury_data.loc[
+                injury_data["injury_status"].notna(),
+                injury_columns
+            ].head(30)
+        )
+    else:
+        st.write(injury_data[injury_columns].head(10))
 except Exception as e:
     st.error(f"Injury feed unavailable: {e}")
     
