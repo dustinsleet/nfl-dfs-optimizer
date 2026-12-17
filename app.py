@@ -20,7 +20,23 @@ OPTIONAL_NUMERIC = [
     "ceiling_fp", "projected_ownership"
 ]
 
+INJURY_URL = "https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries.csv"
 
+
+def fetch_injury_data():
+    response = requests.get(INJURY_URL, timeout=15)
+    response.raise_for_status()
+    return pd.read_csv(io.BytesIO(response.content))
+
+
+try:
+    injury_data = fetch_injury_data()
+    st.success("Injury feed connected.")
+    st.write("Available columns:", injury_data.columns.tolist())
+    st.write(injury_data.head())
+except Exception as e:
+    st.error(f"Injury feed unavailable: {e}")
+    
 def normalize_columns(df):
     df = df.copy()
     df.columns = [
