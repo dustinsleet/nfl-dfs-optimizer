@@ -41,18 +41,29 @@ try:
         injury_data["position"].isin(skill_positions)
     ].copy()
 
-    out_players = injury_data[
-        injury_data["injury_status"]
-        .astype(str)
-        .str.strip()
-        .str.lower() == "out"
+    out_or_ir = injury_data[
+        (
+           injury_data["injury_status"]
+           .astype(str)
+           .str.strip()
+           .str.lower()
+           .eq("out")
+        )
+        |
+        (
+           injury_data["status"]
+           .astype(str)
+           .str.strip()
+           .str.upper()
+           .eq("IR")
+        )
     ]
 
-    st.write("Players marked Out:", len(out_players))
+    st.write("Players marked Out or on IR:", len(out_or_ir))
 
     st.dataframe(
-        out_players[
-            ["full_name", "team", "position", "injury_status"]
+        out_or_ir[
+            ["full_name", "team", "position", "injury_status", "status"]
         ]
     )
 
