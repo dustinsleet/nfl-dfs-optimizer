@@ -35,6 +35,12 @@ try:
 
     st.success(f"Injury feed connected: {len(injury_data)} players")
 
+    skill_positions = ["QB", "RB", "WR", "TE"]
+
+    injury_data = injury_data[
+        injury_data["position"].isin(skill_positions)
+    ].copy()
+
     out_players = injury_data[
         injury_data["injury_status"]
         .astype(str)
