@@ -248,6 +248,24 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
 
             candidate["projection"] = candidate["projection"] * adjustments
 
+        penalty_rates = np.select(
+            [
+                candidate["position"] == "DST",
+                candidate["salary"] <= 4500,
+                candidate["salary"] <= 6000,
+            ],
+            [0.06, 0.06, 0.03],
+            default=0.01,
+        )
+
+        exposure_rates = np.array([
+            exposures[i] / count for i in range(len(candidate))
+        ])
+
+        candidate["projection"] = candidate["projection"] * (
+            1 - penalty_rates * exposure_rates
+        )
+
         previous_lineups = [
             {int(p["_player_index"]) for p in lineup}
             for lineup in results
