@@ -36,7 +36,9 @@ try:
     st.success(f"Injury feed connected: {len(injury_data)} players")
 
     skill_positions = ["QB", "RB", "WR", "TE"]
-
+    st.write("Skill-position players:", len(injury_data))
+    st.write("Positions found:", injury_data["position"].value_counts())
+    
     injury_data = injury_data[
         injury_data["position"].isin(skill_positions)
     ].copy()
