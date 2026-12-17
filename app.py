@@ -431,14 +431,13 @@ if uploaded:
         data["max_exposure"] = edited_data["max_exposure"]
         data["exclude"] = edited_data["exclude"]
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
-        data = data[~data["exclude"]].copy().reset_index(drop=True)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
             if data["position"].nunique() < 5:
                 st.error("The uploaded pool appears incomplete. Make sure it includes QB, RB, WR, TE, and DST.")
             else:
                 with st.spinner("Optimizing lineups..."):
-                    lineups, exposures = make_lineups(data, lineup_count, salary_cap, min_salary,
+                    lineups, exposures = make_lineups(data[~data["exclude"]].copy().reset_index(drop=True), lineup_count, salary_cap, min_salary,
                         max_from_team, max_exposure, stack_mode, objective_mode, own_weight, ceiling_weight)
                 if not lineups:
                     st.error("No valid lineup found. Check player pool, salary floor, stack requirement, and team limits.")
