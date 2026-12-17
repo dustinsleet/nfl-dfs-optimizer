@@ -20,14 +20,13 @@ OPTIONAL_NUMERIC = [
     "ceiling_fp", "projected_ownership"
 ]
 
-INJURY_URL = "https://api.sleeper.app/v1/players/nfl"
+INJURY_URL = "https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries.csv"
 
 
 def fetch_injury_data():
     response = requests.get(INJURY_URL, timeout=30)
     response.raise_for_status()
-    player_data = response.json()
-    return pd.DataFrame.from_dict(player_data, orient="index")
+    return pd.read_csv(io.BytesIO(response.content))
 
 
 try:
