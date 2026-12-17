@@ -236,34 +236,34 @@ if uploaded:
         text_content = content.decode("utf-8-sig")
 
         reader = csv.reader(io.StringIO(text_content))
+        rows = list(reader)
+
         header_row = None
 
-        for i, row in enumerate(reader):
-            cells = [c.strip().lower() for c in row]
-
-            if len(cells) >= 9:
-                if (
-                    cells[0] == "position"
-                    and "name" in cells[2]
-                    and cells[3] == "id"
-                    and "salary" in cells
-                    and "teamabbrev" in cells
+        for i, row in enumerate(rows):
+            if (
+                len(row) >= 19
+                and row[10].strip().lower() == "position"
+                and row[11].strip().lower() == "name + id"
+                and row[12].strip().lower() == "name"
+                and row[13].strip().lower() == "id"
             ):
-                    header_row = i
-                    break
+                header_row = i
+                break
 
         if header_row is None:
-            st.error("Could not locate player pool header.")
-            st.write("First 15 CSV rows:", text_content.splitlines()[:15])
+            st.error("Could not locate DraftKings player pool.")
             st.stop()
 
-        raw = pd.read_csv(
-            io.BytesIO(content),
-            skiprows=header_row,
-            engine="python",
-            on_bad_lines="warn"
-        )
+        headers = [c.strip() for c in rows[header_row][10:19]]
 
+        player_rows = [
+            row[10:19]
+            for row in rows[header_row + 1:]
+            if len(row) >= 19 and row[10].strip().upper() in ["QB", "RB", "WR", "TE", "DST"]
+        ]
+
+        raw = pd.DataFrame(player_rows, columns=headers)
         data = normalize_columns(raw)
 
         st.write("Original CSV columns:", list(raw.columns))
