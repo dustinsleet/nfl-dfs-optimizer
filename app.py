@@ -232,7 +232,11 @@ uploaded = st.file_uploader("Upload DraftKings player-pool CSV", type=["csv"])
 if uploaded:
     try:
         raw = pd.read_csv(uploaded, engine="python", on_bad_lines="warn")
-        data = normalize_columns(raw)   
+        data = normalize_columns(raw)
+
+        st.write("Original CSV columns:", list(raw.columns))
+        st.write("Normalized columns:", list(data.columns))
+
         missing = [c for c in REQUIRED if c not in data.columns]
         if missing:
             st.error("Missing required columns: " + ", ".join(missing))
