@@ -230,9 +230,23 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
         candidate = players.copy()
         if k > 0:
             rng = np.random.default_rng(20261217 + k)
-            candidate["projection"] = candidate["projection"] * rng.uniform(
-                0.985, 1.015, len(candidate)
+
+            variations = np.select(
+                [
+                    candidate["position"] == "DST",
+                    candidate["salary"] <= 4500,
+                    candidate["salary"] <= 6000,
+                ],
+                [0.10, 0.10, 0.05],
+                default=0.01,
             )
+
+            adjustments = rng.uniform(
+                1 - variations,
+                1 + variations
+            )
+
+            candidate["projection"] = candidate["projection"] * adjustments
 
         previous_lineups = [
             {int(p["_player_index"]) for p in lineup}
