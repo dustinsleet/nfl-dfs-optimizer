@@ -319,10 +319,33 @@ if uploaded:
             data["injury_status"] = data["injury_status"].astype(str).str.lower()
             data = data[~data["injury_status"].isin(["out","inactive","ir","suspended"])].copy()
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
+
         st.success(f"Loaded {len(data)} eligible players.")
-        st.subheader("Player projections")
-        display_cols = [c for c in ["name","position","team","opponent","salary","projection","ceiling","ownership","value"] if c in data.columns]
-        st.dataframe(data[display_cols].sort_values("projection", ascending=False), use_container_width=True, hide_index=True)
+        st.subheader("Edit player projections")
+
+        data["manual_projection"] = data["manual_projection"] if "manual_projection" in data.columns else np.nan
+
+        edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection"]
+        editable_data = data[edit_cols].copy()
+
+        edited_data = st.data_editor(
+            editable_data,
+            use_container_width=True,
+            hide_index=True,
+            disabled=["name", "position", "team", "salary", "projection"],
+            column_config={
+                "manual_projection": st.column_config.NumberColumn(
+                    "Manual Projection",
+                    help="Enter a custom projection. Leave blank to use the calculated projection.",
+                    min_value=0.0,
+                    max_value=60.0,
+                    step=0.5,
+                )
+            },
+         )
+
+         data["manual_projection"] = edited_data["manual_projection"]
+         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
             if data["position"].nunique() < 5:
