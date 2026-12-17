@@ -389,8 +389,9 @@ if uploaded:
         data["manual_projection"] = data["manual_projection"] if "manual_projection" in data.columns else np.nan
         data["min_exposure"] = data["min_exposure"] if "min_exposure" in data.columns else 0
         data["max_exposure"] = data["max_exposure"] if "max_exposure" in data.columns else 100
+        data["exclude"] = data["exclude"] if "exclude" in data.columns else False
 
-        edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection", "min_exposure", "max_exposure"]
+        edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection", "min_exposure", "max_exposure", "exclude"]
         editable_data = data[edit_cols].copy()
 
         edited_data = st.data_editor(
@@ -418,12 +419,19 @@ if uploaded:
                     max_value=100,
                     step=5,
                 ),
+                "exclude": st.column_config.CheckboxColumn(
+                    "Exclude",
+                    help="Check to remove this player from lineup consideration.",
+                    default=False,
+                ),
             }
         )
         data["manual_projection"] = edited_data["manual_projection"]
         data["min_exposure"] = edited_data["min_exposure"]
         data["max_exposure"] = edited_data["max_exposure"]
+        data["exclude"] = edited_data["exclude"]
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
+        data = data[~data["exclude"]].copy().reset_index(drop=True)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
             if data["position"].nunique() < 5:
