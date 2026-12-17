@@ -129,22 +129,29 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
     for prior in previous_lineups:
         model.Add(sum(x[i,s] for i in prior for s in slots) <= 8)
 
-    # Optional QB + at least one teammate pass-catcher stack.
+    # Require the selected QB to have at least one teammate WR or TE.
     if stack_mode != "No stack requirement":
-        qb_team_vars = []
         for i in range(n):
             if players.iloc[i]["position"] == "QB":
                 team = str(players.iloc[i]["team"])
                 qb = x[i, "QB"]
-                passcatchers = [j for j in range(n) if str(players.iloc[j]["team"]) == team
-                                and players.iloc[j]["position"] in ["WR","TE"]]
+
+                passcatchers = [
+                    j for j in range(n)
+                    if str(players.iloc[j]["team"]) == team
+                    and players.iloc[j]["position"] in ["WR", "TE"]
+                ]
+
                 if passcatchers:
-                    stack_var = model.NewBoolVar(f"stack_{i}")
-                    model.Add(sum(x[j,s] for j in passcatchers for s in ["WR1","WR2","WR3","TE","FLEX"]) >= stack_var)
-                    model.Add(stack_var >= qb)
-                    qb_team_vars.append(stack_var)
-        if qb_team_vars:
-            model.Add(sum(qb_team_vars) >= 1)
+                    model.Add(
+                        sum(
+                            x[j, s]
+                            for j in passcatchers
+                            for s in ["WR1", "WR2", "WR3", "TE", "FLEX"]
+                        ) >= qb
+                    )
+                else:
+                    model.Add(qb == 0)
 
     # Integer-scaled objective: projected points plus modest GPP upside/leverage terms.
     scores = []
@@ -161,7 +168,7 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
     model.Maximize(sum(scores[i] * x[i,s] for i in range(n) for s in slots))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 3.0
+    solver.parameters.max_time_in_seconds = 5.0
     solver.parameters.num_search_workers = 8
     status = solver.Solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
