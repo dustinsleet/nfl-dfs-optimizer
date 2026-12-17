@@ -1,3 +1,4 @@
+import csv
 import io
 import math
 import numpy as np
@@ -230,9 +231,38 @@ st.info("This first version is a DraftKings Classic prototype. It does not yet s
 
 uploaded = st.file_uploader("Upload DraftKings player-pool CSV", type=["csv"])
 if uploaded:
-    try:
-        raw = pd.read_csv(uploaded, engine="python", on_bad_lines="warn")
+    try:    
+        content = uploaded.getvalue()
+        text_content = content.decode("utf-8-sig")
+
+        reader = csv.reader(io.StringIO(text_content))
+        header_row = None
+
+        for i, row in enumerate(reader):
+            cells = [c.strip().lower() for c in row]
+            if (
+                len(cells) >= 9
+                and cells[0] == "position"
+                and cells[1] == "name + id"
+                and cells[2] == "name"
+                and cells[3] == "id"
+            ):
+                header_row = i
+                break
+
+        if header_row is None:
+            st.error("Could not locate the DraftKings player pool header.")
+            st.stop()
+
+        raw = pd.read_csv(
+            io.BytesIO(content),
+            skiprows=header_row,
+            engine="python",
+            on_bad_lines="warn"
+        )
+
         data = normalize_columns(raw)
+
 
         st.write("Original CSV columns:", list(raw.columns))
         st.write("Normalized columns:", list(data.columns))
