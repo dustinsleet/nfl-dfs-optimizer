@@ -103,7 +103,7 @@ def build_projections(df, weights, role_weight, ceiling_multiplier):
     return d
 
 def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
-                 objective_mode, own_weight, ceiling_weight, excluded_ids, previous_lineups):
+                 objective_mode, own_weight, ceiling_weight, excluded_ids, previous_lineups, required_ids):
     # DraftKings Classic roster slots: QB, RB, RB, WR, WR, WR, TE, FLEX, DST
     slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
     n = len(players)
@@ -135,6 +135,11 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
     for pid in excluded_ids:
         if pid in players.index:
             model.Add(sum(x[pid,s] for s in slots) == 0)
+
+    for pid in required_ids:
+        if pid in players.index:
+            model.Add(sum(x[pid,s] for s in slots) == 1)
+
     # Exclude every previously generated 9-player combination to force uniqueness.
     for prior in previous_lineups:
         model.Add(sum(x[i,s] for i in prior for s in slots) <= 8)
@@ -229,10 +234,18 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
 
         candidate["_player_index"] = range(len(candidate))
 
+        remaining_lineups = count - k
+
+        required_ids = {
+            i for i in range(len(players))
+            if exposures[i] < minimum_exposures[i]
+            and minimum_exposures[i] - exposures[i] >= remaining_lineups
+        }
+
         lineup = solve_lineup(
             candidate, salary_cap, min_salary, max_from_team,
             stack_mode, objective_mode, own_weight, ceiling_weight,
-            excluded, previous_lineups
+            excluded, previous_lineups, required_ids
         )
 
         if lineup is None:
