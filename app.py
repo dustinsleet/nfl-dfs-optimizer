@@ -1,0 +1,285 @@
+import io
+import math
+import numpy as np
+import pandas as pd
+import streamlit as st
+from ortools.sat.python import cp_model
+
+st.set_page_config(page_title="NFL DFS Optimizer", page_icon="🏈", layout="wide")
+
+st.title("🏈 NFL DraftKings GPP Optimizer")
+st.caption("Mobile-friendly MVP • DraftKings Classic • Upload a player-pool CSV to get started")
+
+REQUIRED = ["name", "position", "team", "salary"]
+OPTIONAL_NUMERIC = [
+    "season_fp_avg", "last4_fp_avg", "last8_fp_avg",
+    "snap_share", "target_share", "carries_pg", "targets_pg",
+    "red_zone_touches_pg", "game_total", "spread",
+    "ceiling_fp", "projected_ownership"
+]
+
+def normalize_columns(df):
+    df = df.copy()
+    df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
+    aliases = {
+        "player": "name", "player_name": "name", "pos": "position",
+        "salary_usd": "salary", "opp": "opponent", "opposing_team": "opponent",
+        "dk_id": "id", "player_id": "id", "ownership": "projected_ownership",
+        "last_4_fp_avg": "last4_fp_avg", "last_8_fp_avg": "last8_fp_avg",
+        "season_avg": "season_fp_avg"
+    }
+    return df.rename(columns={k:v for k,v in aliases.items() if k in df.columns})
+
+def as_num(series, default=0.0):
+    return pd.to_numeric(series, errors="coerce").fillna(default)
+
+def build_projections(df, weights, role_weight, ceiling_multiplier):
+    d = df.copy()
+    for c in OPTIONAL_NUMERIC:
+        if c not in d:
+            d[c] = np.nan
+        d[c] = as_num(d[c], np.nan)
+
+    season = d["season_fp_avg"]
+    recent = d["last4_fp_avg"].fillna(d["last8_fp_avg"]).fillna(season)
+    baseline = weights[0] * season.fillna(recent) + weights[1] * recent.fillna(season)
+    # Use position-relative opportunity indicators only when supplied.
+    # Percent inputs may be entered as either 0-1 or 0-100.
+    snap = d["snap_share"].copy()
+    target = d["target_share"].copy()
+    snap = np.where(snap > 1, snap / 100.0, snap)
+    target = np.where(target > 1, target / 100.0, target)
+    d["_snap"] = pd.Series(snap, index=d.index)
+    d["_target"] = pd.Series(target, index=d.index)
+
+    # A modest, transparent role adjustment. Missing features contribute zero.
+    role = (
+        0.10 * ((d["_snap"].fillna(0.50) - 0.50) / 0.50).clip(-1, 1) +
+        0.08 * ((d["_target"].fillna(0.15) - 0.15) / 0.15).clip(-1, 1) +
+        0.035 * ((d["carries_pg"].fillna(5) - 5) / 10).clip(-1, 1) +
+        0.025 * ((d["targets_pg"].fillna(3) - 3) / 5).clip(-1, 1) +
+        0.025 * ((d["red_zone_touches_pg"].fillna(0.8) - 0.8) / 2).clip(-1, 1)
+    )
+    proj = baseline.fillna(0) * (1 + role_weight * role)
+    d["projection"] = proj.clip(lower=0).round(2)
+
+    if d["ceiling_fp"].notna().any():
+        d["ceiling"] = d["ceiling_fp"].fillna(d["projection"] * ceiling_multiplier)
+    else:
+        d["ceiling"] = d["projection"] * ceiling_multiplier
+    d["ownership"] = d["projected_ownership"].fillna(0).clip(lower=0, upper=100)
+    d["value"] = (d["projection"] / (d["salary"].replace(0, np.nan) / 1000)).round(2)
+    return d
+
+def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
+                 objective_mode, own_weight, ceiling_weight, excluded_ids, previous_lineups):
+    # DraftKings Classic roster slots: QB, RB, RB, WR, WR, WR, TE, FLEX, DST
+    slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
+    n = len(players)
+    model = cp_model.CpModel()
+    x = {(i,s): model.NewBoolVar(f"x_{i}_{s}") for i in range(n) for s in slots}
+
+    eligible = {
+        "QB": ["QB"], "RB1": ["RB"], "RB2": ["RB"],
+        "WR1": ["WR"], "WR2": ["WR"], "WR3": ["WR"],
+        "TE": ["TE"], "FLEX": ["RB","WR","TE"], "DST": ["DST"]
+    }
+    for s in slots:
+        model.Add(sum(x[i,s] for i in range(n) if players.iloc[i]["position"] in eligible[s]) == 1)
+    for i in range(n):
+        model.Add(sum(x[i,s] for s in slots) <= 1)
+
+    salary_expr = sum(int(players.iloc[i]["salary"]) * x[i,s] for i in range(n) for s in slots)
+    model.Add(salary_expr <= salary_cap)
+    model.Add(salary_expr >= min_salary)
+
+    teams = players["team"].fillna("").astype(str).unique()
+    for team in teams:
+        model.Add(sum(x[i,s] for i in range(n) if str(players.iloc[i]["team"]) == team for s in slots) <= max_from_team)
+
+    for pid in excluded_ids:
+        if pid in players.index:
+            model.Add(sum(x[pid,s] for s in slots) == 0)
+    # Exclude every previously generated 9-player combination to force uniqueness.
+    for prior in previous_lineups:
+        model.Add(sum(x[i,s] for i in prior for s in slots) <= 8)
+
+    # Optional QB + at least one teammate pass-catcher stack.
+    if stack_mode != "No stack requirement":
+        qb_team_vars = []
+        for i in range(n):
+            if players.iloc[i]["position"] == "QB":
+                team = str(players.iloc[i]["team"])
+                qb = x[i, "QB"]
+                passcatchers = [j for j in range(n) if str(players.iloc[j]["team"]) == team
+                                and players.iloc[j]["position"] in ["WR","TE"]]
+                if passcatchers:
+                    stack_var = model.NewBoolVar(f"stack_{i}")
+                    model.Add(sum(x[j,s] for j in passcatchers for s in ["WR1","WR2","WR3","TE","FLEX"]) >= stack_var)
+                    model.Add(stack_var >= qb)
+                    qb_team_vars.append(stack_var)
+        if qb_team_vars:
+            model.Add(sum(qb_team_vars) >= 1)
+
+    # Integer-scaled objective: projected points plus modest GPP upside/leverage terms.
+    scores = []
+    for i in range(n):
+        p = players.iloc[i]
+        projection = float(p["projection"])
+        ceiling = float(p["ceiling"])
+        ownership = float(p["ownership"])
+        score = projection
+        if objective_mode == "GPP ceiling":
+            score += ceiling_weight * max(0, ceiling - projection)
+            score -= own_weight * (ownership / 100.0) * projection * 0.15
+        scores.append(int(round(score * 100)))
+    model.Maximize(sum(scores[i] * x[i,s] for i in range(n) for s in slots))
+
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = 3.0
+    solver.parameters.num_search_workers = 8
+    status = solver.Solve(model)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return None
+    lineup = {}
+    for s in slots:
+        for i in range(n):
+            if solver.Value(x[i,s]):
+                lineup[s] = int(players.index[i])
+                break
+    return lineup
+
+def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
+                 stack_mode, objective_mode, own_weight, ceiling_weight):
+    players = df.reset_index(drop=True).copy()
+    exposure_limit = max(1, math.ceil(count * max_exposure / 100))
+    exposures = {i: 0 for i in range(len(players))}
+    results = []
+    seen = set()
+    slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
+    for k in range(count):
+        # Enforce exposure caps by excluding players once their cap is reached.
+        excluded = {i for i,v in exposures.items() if v >= exposure_limit}
+        # Small deterministic score perturbation encourages lineup diversity.
+        candidate = players.copy()
+        if k > 0:
+            rng = np.random.default_rng(20261217 + k)
+            candidate["projection"] = candidate["projection"] * rng.uniform(0.985, 1.015, len(candidate))
+        lineup = solve_lineup(candidate, salary_cap, min_salary, max_from_team,
+                              stack_mode, objective_mode, own_weight, ceiling_weight, excluded, [set(x.values()) for x in results])
+        if lineup is None:
+            break
+        key = tuple(sorted(lineup.values()))
+        if key in seen:
+            break
+        seen.add(key)
+        selected = []
+        for slot in slots:
+            idx = lineup[slot]
+            exposures[idx] += 1
+            row = players.iloc[idx].to_dict()
+            row["roster_slot"] = slot
+            selected.append(row)
+        results.append(selected)
+    return results, exposures
+
+with st.sidebar:
+    st.header("Optimizer settings")
+    lineup_count = st.slider("Number of lineups", 20, 150, 20, step=10)
+    salary_cap = st.number_input("Salary cap ($)", min_value=40000, max_value=60000, value=50000, step=500)
+    min_salary = st.number_input("Minimum salary used ($)", min_value=0, max_value=50000, value=48000, step=500)
+    max_from_team = st.slider("Maximum players from one team", 1, 9, 4)
+    stack_mode = st.selectbox("QB stacking", ["Require QB + teammate WR/TE", "No stack requirement"])
+    objective_mode = st.selectbox("Lineup objective", ["GPP ceiling", "Projection"])
+    max_exposure = st.slider("Maximum player exposure (%)", 10, 100, 50, step=5)
+    st.divider()
+    st.subheader("Projection assumptions")
+    season_weight = st.slider("Season average weight", 0.0, 1.0, 0.60, 0.05)
+    recent_weight = 1.0 - season_weight
+    st.caption(f"Recent form weight: {recent_weight:.0%}")
+    role_weight = st.slider("Role adjustment strength", 0.0, 1.0, 0.50, 0.05)
+    ceiling_multiplier = st.slider("Fallback ceiling multiplier", 1.1, 2.5, 1.65, 0.05)
+    ceiling_weight = st.slider("Ceiling upside weight", 0.0, 1.0, 0.45, 0.05)
+    own_weight = st.slider("Ownership penalty strength", 0.0, 2.0, 0.50, 0.05)
+
+st.info("This first version is a DraftKings Classic prototype. It does not yet scrape DraftKings or fetch live NFL data. Upload a current DraftKings player-pool CSV plus historical/usage fields to calculate projections.")
+
+uploaded = st.file_uploader("Upload DraftKings player-pool CSV", type=["csv"])
+if uploaded:
+    try:
+        raw = pd.read_csv(uploaded)
+        data = normalize_columns(raw)
+        missing = [c for c in REQUIRED if c not in data.columns]
+        if missing:
+            st.error("Missing required columns: " + ", ".join(missing))
+            st.write("Required: name, position, team, salary. Optional: " + ", ".join(OPTIONAL_NUMERIC))
+            st.stop()
+        data["position"] = data["position"].astype(str).str.upper().replace({"DEF":"DST","D/ST":"DST"})
+        data["salary"] = as_num(data["salary"], 0).astype(int)
+        data = data[data["position"].isin(["QB","RB","WR","TE","DST"]) & (data["salary"] > 0)].copy()
+        if "injury_status" in data.columns:
+            data["injury_status"] = data["injury_status"].astype(str).str.lower()
+            data = data[~data["injury_status"].isin(["out","inactive","ir","suspended"])].copy()
+        data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
+        st.success(f"Loaded {len(data)} eligible players.")
+        st.subheader("Player projections")
+        display_cols = [c for c in ["name","position","team","opponent","salary","projection","ceiling","ownership","value"] if c in data.columns]
+        st.dataframe(data[display_cols].sort_values("projection", ascending=False), use_container_width=True, hide_index=True)
+
+        if st.button("Generate lineups", type="primary", use_container_width=True):
+            if data["position"].nunique() < 5:
+                st.error("The uploaded pool appears incomplete. Make sure it includes QB, RB, WR, TE, and DST.")
+            else:
+                with st.spinner("Optimizing lineups..."):
+                    lineups, exposures = make_lineups(data, lineup_count, salary_cap, min_salary,
+                        max_from_team, max_exposure, stack_mode, objective_mode, own_weight, ceiling_weight)
+                if not lineups:
+                    st.error("No valid lineup found. Check player pool, salary floor, stack requirement, and team limits.")
+                else:
+                    st.success(f"Generated {len(lineups)} unique lineups.")
+                    export_rows = []
+                    summary = []
+                    for num, lineup in enumerate(lineups, 1):
+                        total_salary = sum(int(p["salary"]) for p in lineup)
+                        total_proj = sum(float(p["projection"]) for p in lineup)
+                        total_ceil = sum(float(p["ceiling"]) for p in lineup)
+                        summary.append({"Lineup": num, "Salary": total_salary, "Projection": round(total_proj,2), "Ceiling": round(total_ceil,2)})
+                        row = {"Lineup": num}
+                        for p in lineup:
+                            row[p["roster_slot"]] = p.get("id", p["name"])
+                            export_rows.append({
+                                "Lineup": num, "Roster Position": p["roster_slot"],
+                                "Name": p["name"], "ID": p.get("id",""),
+                                "Position": p["position"], "Team": p["team"],
+                                "Salary": p["salary"], "Projection": p["projection"]
+                            })
+                    st.subheader("Lineup summary")
+                    st.dataframe(pd.DataFrame(summary), use_container_width=True, hide_index=True)
+                    st.subheader("Player exposures")
+                    exp_df = pd.DataFrame([{
+                        "Player": data.iloc[i]["name"], "Position": data.iloc[i]["position"],
+                        "Team": data.iloc[i]["team"], "Lineups": v,
+                        "Exposure %": round(v/len(lineups)*100,1)
+                    } for i,v in exposures.items() if v > 0]).sort_values("Exposure %", ascending=False)
+                    st.dataframe(exp_df, use_container_width=True, hide_index=True)
+                    st.download_button("Download lineup CSV", pd.DataFrame(export_rows).to_csv(index=False),
+                        file_name="nfl_dk_gpp_lineups.csv", mime="text/csv", use_container_width=True)
+                    st.download_button("Download exposure report", exp_df.to_csv(index=False),
+                        file_name="nfl_player_exposures.csv", mime="text/csv", use_container_width=True)
+    except Exception as e:
+        st.error(f"Could not process this file: {e}")
+else:
+    st.subheader("CSV format")
+    st.write("Minimum columns: `name, position, team, salary`. For useful original projections, include season_fp_avg and last4_fp_avg. Usage features such as snap_share, target_share, carries_pg, targets_pg, and red_zone_touches_pg improve the role adjustment.")
+    sample = pd.DataFrame([
+        ["Example QB","QB","BUF",7200,21.5,23.0,0.98,0.0,0,0,1.2,48,0,34],
+        ["Example RB","RB","BUF",6500,15.0,17.0,0.82,0.04,15,2,2.1,48,0,22],
+        ["Example WR","WR","BUF",6100,13.0,15.0,0.91,0.25,0,8,1.0,48,0,25],
+        ["Example TE","TE","BUF",4200,8.0,9.0,0.78,0.18,0,5,0.8,48,0,12],
+        ["Example DST","DST","BUF",3000,6.0,7.0,0,0,0,0,0,48,0,8],
+    ], columns=["name","position","team","salary","season_fp_avg","last4_fp_avg","snap_share","target_share","carries_pg","targets_pg","red_zone_touches_pg","game_total","spread","projected_ownership"])
+    st.dataframe(sample, use_container_width=True, hide_index=True)
+    st.download_button("Download sample CSV", sample.to_csv(index=False), "sample_nfl_players.csv", "text/csv")
+
+st.divider()
+st.caption("Model status: prototype only. Projections are transparent heuristic estimates, not validated forecasts. Validate against historical slates before risking entry fees.")
