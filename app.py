@@ -324,6 +324,10 @@ if uploaded:
         st.subheader("Edit player projections")
 
         data["manual_projection"] = data["manual_projection"] if "manual_projection" in data.columns else np.nan
+        data["min_exposure"] = data["min_exposure"] if "min_exposure" in data.columns else 0
+        data["max_exposure"] = data["max_exposure"] if "max_exposure" in data.columns else 100
+
+        edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection", "min_exposure", "max_exposure"]
 
         edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection"]
         editable_data = data[edit_cols].copy()
@@ -336,14 +340,28 @@ if uploaded:
             column_config={
                 "manual_projection": st.column_config.NumberColumn(
                     "Manual Projection",
-                    help="Enter a custom projection. Leave blank to use the calculated projection.",
+                    help="Custom projection. Leave blank to use calculated projection.",
                     min_value=0.0,
                     max_value=60.0,
                     step=0.5,
-                )
-            },
+                ),
+                "min_exposure": st.column_config.NumberColumn(
+                    "Min Exposure %",
+                    min_value=0,
+                    max_value=100,
+                    step=5,
+                ),
+                "max_exposure": st.column_config.NumberColumn(
+                    "Max Exposure %",
+                    min_value=0,
+                    max_value=100,
+                    step=5,
+                ),
+            }
         )
         data["manual_projection"] = edited_data["manual_projection"]
+        data["min_exposure"] = edited_data["min_exposure"]
+        data["max_exposure"] = edited_data["max_exposure"]
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
