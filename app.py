@@ -174,6 +174,7 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
                 break
     return lineup
 
+
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight):
     players = df.reset_index(drop=True).copy()
@@ -182,31 +183,51 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
     results = []
     seen = set()
     slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
+
     for k in range(count):
-        # Enforce exposure caps by excluding players once their cap is reached.
-        excluded = {i for i,v in exposures.items() if v >= exposure_limit}
-        # Small deterministic score perturbation encourages lineup diversity.
+        excluded = {i for i, v in exposures.items() if v >= exposure_limit}
+
         candidate = players.copy()
         if k > 0:
             rng = np.random.default_rng(20261217 + k)
-            candidate["projection"] = candidate["projection"] * rng.uniform(0.985, 1.015, len(candidate))
-        lineup = solve_lineup(candidate, salary_cap, min_salary, max_from_team,
-                              stack_mode, objective_mode, own_weight, ceiling_weight, excluded, [set(x.values()) for x in results])
+            candidate["projection"] = candidate["projection"] * rng.uniform(
+                0.985, 1.015, len(candidate)
+            )
+
+        previous_lineups = [
+            {int(p["_player_index"]) for p in lineup}
+            for lineup in results
+        ]
+
+        candidate["_player_index"] = range(len(candidate))
+
+        lineup = solve_lineup(
+            candidate, salary_cap, min_salary, max_from_team,
+            stack_mode, objective_mode, own_weight, ceiling_weight,
+            excluded, previous_lineups
+        )
+
         if lineup is None:
             break
+
         key = tuple(sorted(lineup.values()))
         if key in seen:
             break
         seen.add(key)
+
         selected = []
         for slot in slots:
             idx = lineup[slot]
             exposures[idx] += 1
             row = players.iloc[idx].to_dict()
+            row["_player_index"] = idx
             row["roster_slot"] = slot
             selected.append(row)
+
         results.append(selected)
+
     return results, exposures
+
 
 with st.sidebar:
     st.header("Optimizer settings")
