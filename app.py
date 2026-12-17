@@ -359,8 +359,6 @@ if uploaded:
         data["max_exposure"] = data["max_exposure"] if "max_exposure" in data.columns else 100
 
         edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection", "min_exposure", "max_exposure"]
-
-        edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection"]
         editable_data = data[edit_cols].copy()
 
         edited_data = st.data_editor(
