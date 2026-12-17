@@ -85,7 +85,13 @@ def build_projections(df, weights, role_weight, ceiling_multiplier):
         0.025 * ((d["targets_pg"].fillna(3) - 3) / 5).clip(-1, 1) +
         0.025 * ((d["red_zone_touches_pg"].fillna(0.8) - 0.8) / 2).clip(-1, 1)
     )
-    proj = baseline.fillna(0) * (1 + role_weight * role)
+    calculated_proj = baseline.fillna(0) * (1 + role_weight * role)
+
+    if "manual_projection" in d.columns:
+        manual_proj = pd.to_numeric(d["manual_projection"], errors="coerce")
+        proj = manual_proj.fillna(calculated_proj)
+    else:
+        proj = calculated_proj
     d["projection"] = proj.clip(lower=0).round(2)
 
     if d["ceiling_fp"].notna().any():
