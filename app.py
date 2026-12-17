@@ -240,18 +240,21 @@ if uploaded:
 
         for i, row in enumerate(reader):
             cells = [c.strip().lower() for c in row]
-            if (
-                len(cells) >= 9
-                and cells[0] == "position"
-                and cells[1] == "name + id"
-                and cells[2] == "name"
-                and cells[3] == "id"
+
+            if len(cells) >= 9:
+                if (
+                    cells[0] == "position"
+                    and "name" in cells[2]
+                    and cells[3] == "id"
+                    and "salary" in cells
+                    and "teamabbrev" in cells
             ):
-                header_row = i
-                break
+                    header_row = i
+                    break
 
         if header_row is None:
-            st.error("Could not locate the DraftKings player pool header.")
+            st.error("Could not locate player pool header.")
+            st.write("First 15 CSV rows:", text_content.splitlines()[:15])
             st.stop()
 
         raw = pd.read_csv(
@@ -262,7 +265,6 @@ if uploaded:
         )
 
         data = normalize_columns(raw)
-
 
         st.write("Original CSV columns:", list(raw.columns))
         st.write("Normalized columns:", list(data.columns))
