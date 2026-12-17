@@ -342,10 +342,9 @@ if uploaded:
                     step=0.5,
                 )
             },
-         )
-
-         data["manual_projection"] = edited_data["manual_projection"]
-         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
+        )
+        data["manual_projection"] = edited_data["manual_projection"]
+        data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
             if data["position"].nunique() < 5:
