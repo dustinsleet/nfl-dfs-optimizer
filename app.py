@@ -200,6 +200,13 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight):
     players = df.reset_index(drop=True).copy()
+
+    if "min_exposure" not in players.columns:
+        players["min_exposure"] = 0
+
+    if "max_exposure" not in players.columns:
+        players["max_exposure"] = 100
+
     exposure_limits = {
         i: min(100, max(0, float(players.iloc[i]["max_exposure"])))
         for i in range(len(players))
