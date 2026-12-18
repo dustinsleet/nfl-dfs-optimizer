@@ -232,7 +232,7 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
     model.Maximize(sum(scores[i] * x[i,s] for i in range(n) for s in slots))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 5.0
+    solver.parameters.max_time_in_seconds = 20.0
     solver.parameters.num_search_workers = 8
     status = solver.Solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
