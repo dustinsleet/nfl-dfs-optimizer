@@ -432,6 +432,19 @@ if uploaded:
             data = data[~data["injury_status"].isin(["out","inactive","ir","suspended"])].copy()
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
+        player_signature = tuple(
+            data[["name", "position", "team", "salary"]]
+            .fillna("")
+            .astype(str)
+            .itertuples(index=False, name=None)
+        )
+
+        if st.session_state.get("player_editor_signature") != player_signature:
+            st.session_state["player_editor_signature"] = player_signature
+            st.session_state["player_editor_data"] = data.copy()
+
+        data = st.session_state["player_editor_data"].copy()
+
         st.success(f"Loaded {len(data)} eligible players.")
         st.subheader("Edit player projections")
 
@@ -539,6 +552,7 @@ if uploaded:
         data.loc[edited_data.index, "min_exposure"] = edited_data["min_exposure"]
         data.loc[edited_data.index, "max_exposure"] = edited_data["max_exposure"]
         data.loc[edited_data.index, "exclude"] = edited_data["exclude"]
+        st.session_state["player_editor_data"] = data.copy()
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
