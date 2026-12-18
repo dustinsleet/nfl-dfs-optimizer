@@ -440,8 +440,67 @@ if uploaded:
         data["max_exposure"] = data["max_exposure"] if "max_exposure" in data.columns else 100
         data["exclude"] = data["exclude"] if "exclude" in data.columns else False
 
+        st.subheader("Filter players")
+
+        position_filter = st.selectbox(
+            "Position",
+            ["All", "QB", "RB", "WR", "TE", "DST"],
+            key="position_filter"
+        )
+
+        team_options = ["All"] + sorted(
+            data["team"].dropna().astype(str).unique().tolist()
+        )
+
+        team_filter = st.selectbox(
+            "Team",
+            team_options,
+            key="team_filter"
+        )
+
+        salary_options = [
+            "All",
+            "Under $3,000",
+            "$3,000–$3,999",
+            "$4,000–$4,999",
+            "$5,000–$5,999",
+            "$6,000–$6,999",
+            "$7,000–$7,999",
+            "$8,000–$8,999",
+            "$9,000–$9,999",
+            "$10,000+"
+        ]
+
+        salary_filter = st.selectbox(
+            "Salary",
+            salary_options,
+            key="salary_filter"
+        )
+
+        player_mask = pd.Series(True, index=data.index)
+
+        if position_filter != "All":
+            player_mask &= data["position"].astype(str).str.upper() == position_filter
+
+        if team_filter != "All":
+            player_mask &= data["team"].astype(str) == team_filter
+
+        salary_values = pd.to_numeric(data["salary"], errors="coerce")
+
+        if salary_filter == "Under $3,000":
+            player_mask &= salary_values < 3000
+        elif salary_filter == "$10,000+":
+            player_mask &= salary_values >= 10000
+        elif salary_filter != "All":
+            lower = int(salary_filter.split("–")[0].replace("$", "").replace(",", ""))
+            player_mask &= (salary_values >= lower) & (salary_values < lower + 1000)
+
+        filtered_data = data.loc[player_mask].copy()
+
+        st.caption(f"Showing {len(filtered_data)} of {len(data)} players.")
+
         edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection", "min_exposure", "max_exposure", "exclude"]
-        editable_data = data[edit_cols].copy()
+        editable_data = filtered_data[edit_cols].copy()
 
         edited_data = st.data_editor(
             editable_data,
@@ -475,10 +534,11 @@ if uploaded:
                 ),
             }
         )
-        data["manual_projection"] = edited_data["manual_projection"]
-        data["min_exposure"] = edited_data["min_exposure"]
-        data["max_exposure"] = edited_data["max_exposure"]
-        data["exclude"] = edited_data["exclude"]
+
+        data.loc[edited_data.index, "manual_projection"] = edited_data["manual_projection"]
+        data.loc[edited_data.index, "min_exposure"] = edited_data["min_exposure"]
+        data.loc[edited_data.index, "max_exposure"] = edited_data["max_exposure"]
+        data.loc[edited_data.index, "exclude"] = edited_data["exclude"]
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
