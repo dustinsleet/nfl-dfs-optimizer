@@ -191,7 +191,7 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
 
     # Exclude every previously generated 9-player combination to force uniqueness.
     for prior in previous_lineups:
-        model.Add(sum(x[i,s] for i in prior for s in slots) <= 8)
+        model.Add(sum(x[i,s] for i in prior for s in slots) <= 7)
 
     # Require the selected QB to have at least one teammate WR or TE.
     if stack_mode != "No stack requirement":
