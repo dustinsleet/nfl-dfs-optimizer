@@ -553,6 +553,17 @@ if uploaded:
         data.loc[edited_data.index, "max_exposure"] = edited_data["max_exposure"]
         data.loc[edited_data.index, "exclude"] = edited_data["exclude"]
         st.session_state["player_editor_data"] = data.copy()
+        excluded_players = data[data["exclude"] == True]
+
+        with st.expander(f"View excluded players ({len(excluded_players)})"):
+            if len(excluded_players) > 0:
+                st.dataframe(
+                    excluded_players[["name", "position", "team", "salary"]],
+                    use_container_width=True,
+                    hide_index=True
+                )
+            else:
+                st.caption("No players currently excluded.")
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
