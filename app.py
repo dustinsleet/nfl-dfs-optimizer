@@ -337,6 +337,9 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
         )
 
         if lineup is None:
+            print(f"Optimizer stopped at lineup {k + 1}.")
+            print(f"Required players: {required_ids}")
+            print(f"Remaining lineups: {remaining_lineups}")
             break
 
         key = tuple(sorted(lineup.values()))
