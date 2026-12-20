@@ -246,6 +246,39 @@ def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
     return lineup
 
 
+def validate_exposures(df, count, max_exposure):
+    errors = []
+    warnings = []
+
+    minimums = pd.to_numeric(df["min_exposure"], errors="coerce").fillna(0)
+    maximums = pd.to_numeric(df["max_exposure"], errors="coerce").fillna(100)
+    excluded = df["exclude"].fillna(False).astype(bool)
+
+    if (minimums > maximums).any():
+        errors.append("One or more players have a minimum exposure above their maximum.")
+
+    if (minimums > max_exposure).any():
+        errors.append("One or more player minimums exceed the global maximum exposure.")
+
+    if ((minimums > 0) & excluded).any():
+        errors.append("One or more excluded players have a positive minimum exposure.")
+
+    qb_minimum = minimums[df["position"] == "QB"].sum()
+    if qb_minimum > 100:
+        errors.append(
+            f"QB minimum exposures total {qb_minimum:.0f}%, exceeding 100%."
+        )
+
+    total_minimum_appearances = sum(
+        math.ceil(count * value / 100)
+        for value in minimums
+    )
+
+    if total_minimum_appearances > count * 9:
+        errors.append("Total minimum exposure requirements exceed available roster spots.")
+
+    return errors, warnings
+
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight):
     players = df.reset_index(drop=True).copy()
