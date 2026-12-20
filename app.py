@@ -263,10 +263,14 @@ def validate_exposures(df, count, max_exposure):
     if ((minimums > 0) & excluded).any():
         errors.append("One or more excluded players have a positive minimum exposure.")
 
-    qb_minimum = minimums[df["position"] == "QB"].sum()
-    if qb_minimum > 100:
+    qb_minimum_appearances = sum(
+        math.ceil(count * value / 100)
+        for value in minimums[df["position"] == "QB"]
+    )
+
+    if qb_minimum_appearances > count:
         errors.append(
-            f"QB minimum exposures total {qb_minimum:.0f}%, exceeding 100%."
+            "QB minimum exposure requirements exceed the available QB slots."
         )
 
     total_minimum_appearances = sum(
