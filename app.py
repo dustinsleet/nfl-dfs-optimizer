@@ -603,7 +603,15 @@ if uploaded:
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
         if st.button("Generate lineups", type="primary", use_container_width=True):
-            if data["position"].nunique() < 5:
+            validation_errors, validation_warnings = validate_exposures(
+                data, lineup_count, max_exposure
+            )
+
+            if validation_errors:
+                for error in validation_errors:
+                    st.error(error)
+
+            elif data["position"].nunique() < 5:
                 st.error("The uploaded pool appears incomplete. Make sure it includes QB, RB, WR, TE, and DST.")
             else:
                 with st.spinner("Optimizing lineups..."):
