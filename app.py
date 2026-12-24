@@ -637,6 +637,13 @@ with st.sidebar:
     stack_mode = st.selectbox("QB stacking", ["Require QB + teammate WR/TE", "No stack requirement"])
     objective_mode = st.selectbox("Lineup objective", ["GPP ceiling", "Projection"])
     max_exposure = st.slider("Maximum player exposure (%)", 10, 100, 50, step=5)
+    min_player_projection = st.number_input(
+        "Minimum player projection",
+        min_value=0.0,
+        max_value=20.0,
+        value=2.0,
+        step=0.5
+    )
     st.divider()
     st.subheader("Projection assumptions")
     season_weight = st.slider("Season average weight", 0.0, 1.0, 0.60, 0.05)
