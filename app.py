@@ -672,46 +672,131 @@ if uploaded:
             if validation_errors:
                 for error in validation_errors:
                     st.error(error)
-
-            elif data["position"].nunique() < 5:
-                st.error("The uploaded pool appears incomplete. Make sure it includes QB, RB, WR, TE, and DST.")
             else:
-                with st.spinner("Optimizing lineups..."):
-                    lineups, exposures = make_lineups(data[~data["exclude"]].copy().reset_index(drop=True), lineup_count, salary_cap, min_salary,
-                        max_from_team, max_exposure, stack_mode, objective_mode, own_weight, ceiling_weight)
-                if not lineups:
-                    st.error("No valid lineup found. Check player pool, salary floor, stack requirement, and team limits.")
+                for warning in validation_warnings:
+                    st.warning(warning)
+
+                player_pool = data[~data["exclude"]].copy().reset_index(drop=True)
+
+                if player_pool["position"].nunique() < 5:
+                    st.error("The eligible player pool is incomplete.")
+                    st.stop()
+
+                with st.spinner("Optimizing portfolio. All exposure limits are mandatory..."):
+                    lineups, exposures = make_lineups(
+                        player_pool,
+                        lineup_count,
+                        salary_cap,
+                        min_salary,
+                        max_from_team,
+                        max_exposure,
+                        stack_mode,
+                        objective_mode,
+                        own_weight,
+                        ceiling_weight
+                    )
+
+                if len(lineups) != lineup_count:
+                    st.error(
+                        "No complete valid portfolio was generated. "
+                        "No lineups will be exported."
+                    )
                 else:
-                    st.success(f"Generated {len(lineups)} unique lineups.")
+                    st.success(
+                        f"Generated {len(lineups)} unique lineups. "
+                        "All exposure requirements satisfied."
+                    )
+
                     export_rows = []
                     summary = []
+
                     for num, lineup in enumerate(lineups, 1):
                         total_salary = sum(int(p["salary"]) for p in lineup)
                         total_proj = sum(float(p["projection"]) for p in lineup)
                         total_ceil = sum(float(p["ceiling"]) for p in lineup)
-                        summary.append({"Lineup": num, "Salary": total_salary, "Projection": round(total_proj,2), "Ceiling": round(total_ceil,2)})
-                        row = {"Lineup": num}
+
+                        summary.append({
+                            "Lineup": num,
+                            "Salary": total_salary,
+                            "Projection": round(total_proj, 2),
+                            "Ceiling": round(total_ceil, 2)
+                        })
+
                         for p in lineup:
-                            row[p["roster_slot"]] = p.get("id", p["name"])
                             export_rows.append({
-                                "Lineup": num, "Roster Position": p["roster_slot"],
-                                "Name": p["name"], "ID": p.get("id",""),
-                                "Position": p["position"], "Team": p["team"],
-                                "Salary": p["salary"], "Projection": p["projection"]
+                                "Lineup": num,
+                                "Roster Position": p["roster_slot"],
+                                "Name": p["name"],
+                                "ID": p.get("id", ""),
+                                "Position": p["position"],
+                                "Team": p["team"],
+                                "Salary": p["salary"],
+                                "Projection": p["projection"]
                             })
+
                     st.subheader("Lineup summary")
-                    st.dataframe(pd.DataFrame(summary), use_container_width=True, hide_index=True)
+                    st.dataframe(
+                        pd.DataFrame(summary),
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    exposure_rows = []
+
+                    for i, v in exposures.items():
+                        player = player_pool.iloc[i]
+
+                        minimum = float(player["min_exposure"])
+                        maximum = min(
+                            float(player["max_exposure"]),
+                            max_exposure
+                        )
+
+                        actual = v / lineup_count * 100
+
+                        if v > 0 or minimum > 0 or float(player["max_exposure"]) < 100:
+                            exposure_rows.append({
+                                "Player": player["name"],
+                                "Position": player["position"],
+                                "Team": player["team"],
+                                "Lineups": v,
+                                "Min %": minimum,
+                                "Max %": maximum,
+                                "Exposure %": round(actual, 2),
+                                "Status": "PASS" if (
+                                    math.ceil(lineup_count * minimum / 100)
+                                    <= v <=
+                                    math.floor(lineup_count * maximum / 100)
+                                ) else "FAIL"
+                            })
+
+                    exp_df = pd.DataFrame(exposure_rows).sort_values(
+                        "Exposure %",
+                        ascending=False
+                    )
+
                     st.subheader("Player exposures")
-                    exp_df = pd.DataFrame([{
-                        "Player": data.iloc[i]["name"], "Position": data.iloc[i]["position"],
-                        "Team": data.iloc[i]["team"], "Lineups": v,
-                        "Exposure %": round(v/len(lineups)*100,1)
-                    } for i,v in exposures.items() if v > 0]).sort_values("Exposure %", ascending=False)
-                    st.dataframe(exp_df, use_container_width=True, hide_index=True)
-                    st.download_button("Download lineup CSV", pd.DataFrame(export_rows).to_csv(index=False),
-                        file_name="nfl_dk_gpp_lineups.csv", mime="text/csv", use_container_width=True)
-                    st.download_button("Download exposure report", exp_df.to_csv(index=False),
-                        file_name="nfl_player_exposures.csv", mime="text/csv", use_container_width=True)
+                    st.dataframe(
+                        exp_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    st.download_button(
+                        "Download lineup CSV",
+                        pd.DataFrame(export_rows).to_csv(index=False),
+                        file_name="nfl_dk_gpp_lineups.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+
+                    st.download_button(
+                        "Download exposure report",
+                        exp_df.to_csv(index=False),
+                        file_name="nfl_player_exposures.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
     except Exception as e:
         st.error(f"Could not process this file: {e}")
 else:
