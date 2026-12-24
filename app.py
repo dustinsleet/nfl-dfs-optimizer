@@ -404,8 +404,67 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
             appearances <= maximum_exposures[i]
         )
 
+    # Hard opposing QB/DST portfolio limit.
+    if max_qb_dst_conflict < 100:
+
+        if "game_info" not in players.columns:
+            st.error(
+                "Game Info is missing. Cannot enforce "
+                "the opposing QB/DST limit."
+            )
+            return [], empty_exposures
+
+        opponents = {
+            i: get_opponent(
+                teams[i],
+                players.iloc[i]["game_info"]
+            )
+            for i in position_ids["QB"] + position_ids["DST"]
+        }
+
+        if any(v is None for v in opponents.values()):
+            st.error(
+                "Unable to identify one or more matchups "
+                "from DraftKings Game Info."
+            )
+            return [], empty_exposures
+
+        conflict_vars = []
+
+        for l in range(count):
+
+            for qb in position_ids["QB"]:
+
+                for dst in position_ids["DST"]:
+
+                    if opponents[qb] != teams[dst]:
+                        continue
+
+                    conflict = model.NewBoolVar(
+                        f"qb_dst_conflict_{l}_{qb}_{dst}"
+                    )
+
+                    model.Add(conflict <= y[l, qb])
+                    model.Add(conflict <= y[l, dst])
+
+                    model.Add(
+                        conflict >=
+                        y[l, qb] + y[l, dst] - 1
+                    )
+
+                    conflict_vars.append(conflict)
+
+        max_conflicts = math.floor(
+            count * max_qb_dst_conflict / 100
+        )
+
+        model.Add(
+            sum(conflict_vars) <= max_conflicts
+        )
+
     # GPP objective and controlled diversification.
     rng = np.random.default_rng(20261224)
+
 
     scores = {}
 
