@@ -604,17 +604,28 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
 
         scores[i] = score
 
+    # Position-specific outcome variability.
+    position_variability = {
+        "QB": 0.5,
+        "RB": 2 / 3,
+        "WR": 1.0,
+        "TE": 1.0,
+        "DST": 7 / 6
+    }
+
+    base_variability = outcome_variability / 100.0
+
     objective_terms = []
 
     for l in range(count):
         for i in active:
 
-            if positions[i] == "DST" or salaries[i] <= 4500:
-                variation = 0.10
-            elif salaries[i] <= 6000:
-                variation = 0.05
-            else:
-                variation = 0.01
+            variation = (
+                base_variability
+                * position_variability.get(
+                    positions[i], 1.0
+                )
+            )
 
             adjustment = rng.uniform(
                 1 - variation,
@@ -1241,8 +1252,10 @@ if uploaded:
                         ceiling_weight,
                         max_qb_dst_conflict,
                         bringback_stack_size,
-                        bringback_compliance
+                        bringback_compliance,
+                        outcome_variability
                     )
+
 
                 if len(lineups) != lineup_count:
                     st.error(
