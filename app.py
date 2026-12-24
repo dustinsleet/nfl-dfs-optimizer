@@ -152,6 +152,94 @@ def build_projections(df, weights, role_weight, ceiling_multiplier):
     return d
 
 
+def validate_exposures(df, count, max_exposure):
+    errors = []
+    warnings = []
+
+    position_minimums = {
+        "QB": 0, "RB": 0, "WR": 0, "TE": 0, "DST": 0
+    }
+
+    position_maximums = {
+        "QB": 0, "RB": 0, "WR": 0, "TE": 0, "DST": 0
+    }
+
+    for _, row in df.iterrows():
+        name = row["name"]
+        position = row["position"]
+
+        minimum = float(row["min_exposure"])
+        maximum = float(row["max_exposure"])
+
+        if not (
+            math.isfinite(minimum)
+            and math.isfinite(maximum)
+            and 0 <= minimum <= maximum <= 100
+        ):
+            errors.append(f"{name}: Invalid exposure settings.")
+            continue
+
+        if row["exclude"]:
+            if minimum > 0:
+                errors.append(
+                    f"{name}: Excluded player has a positive minimum exposure."
+                )
+            continue
+
+        effective_maximum = min(maximum, max_exposure)
+
+        min_count = math.ceil(count * minimum / 100)
+        max_count = math.floor(count * effective_maximum / 100)
+
+        if min_count > max_count:
+            errors.append(
+                f"{name}: Minimum requires {min_count} appearances, "
+                f"but maximum allows only {max_count}."
+            )
+
+        position_minimums[position] += min_count
+        position_maximums[position] += max_count
+
+    roster_limits = {
+        "QB": (1, 1),
+        "RB": (2, 3),
+        "WR": (3, 4),
+        "TE": (1, 2),
+        "DST": (1, 1)
+    }
+
+    for position, (min_slots, max_slots) in roster_limits.items():
+        if position_minimums[position] > count * max_slots:
+            errors.append(
+                f"{position}: Minimum exposures exceed available roster spots."
+            )
+
+        if position_maximums[position] < count * min_slots:
+            errors.append(
+                f"{position}: Maximum exposures are too restrictive "
+                "to fill all lineups."
+            )
+
+    if sum(position_minimums.values()) > count * 9:
+        errors.append(
+            "Total minimum exposures exceed available roster spots."
+        )
+
+    flex_positions = ["RB", "WR", "TE"]
+
+    if sum(position_minimums[p] for p in flex_positions) > count * 7:
+        errors.append(
+            "Combined RB, WR and TE minimum exposures exceed available spots."
+        )
+
+    if sum(position_maximums[p] for p in flex_positions) < count * 7:
+        errors.append(
+            "Combined RB, WR and TE maximum exposures are too restrictive."
+        )
+
+    return errors, warnings
+
+
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight):
 
