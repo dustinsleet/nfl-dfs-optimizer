@@ -240,10 +240,35 @@ def validate_exposures(df, count, max_exposure):
     return errors, warnings
 
 
+def get_opponent(team, game_info):
+    team = str(team).strip().upper()
+    parts = str(game_info).strip().upper().split()
+
+    if not parts:
+        return None
+
+    matchup = parts[0].split("@")
+
+    if len(matchup) != 2:
+        return None
+
+    away, home = matchup
+
+    if team == away:
+        return home
+
+    if team == home:
+        return away
+
+    return None
+
+
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
-                 stack_mode, objective_mode, own_weight, ceiling_weight):
+                 stack_mode, objective_mode, own_weight, ceiling_weight,
+                 max_qb_dst_conflict):
 
     import time
+
 
     started = time.monotonic()
 
@@ -637,6 +662,17 @@ with st.sidebar:
     stack_mode = st.selectbox("QB stacking", ["Require QB + teammate WR/TE", "No stack requirement"])
     objective_mode = st.selectbox("Lineup objective", ["GPP ceiling", "Projection"])
     max_exposure = st.slider("Maximum player exposure (%)", 10, 100, 50, step=5)
+
+    max_qb_dst_conflict = st.slider(
+        "Maximum opposing QB/DST exposure (%)",
+        0, 100, 10, step=5
+    )
+
+    st.caption(
+        f"Up to {math.floor(lineup_count * max_qb_dst_conflict / 100)} "
+        f"of {lineup_count} lineups may contain opposing QB/DST."
+    )
+
     min_player_projection = st.number_input(
         "Minimum player projection",
         min_value=0.0,
