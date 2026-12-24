@@ -464,6 +464,117 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
             sum(conflict_vars) <= max_conflicts
         )
 
+    # Hard offensive stack bring-back constraint.
+    if bringback_compliance > 0:
+
+        if "game_info" not in players.columns:
+            st.error(
+                "Game Info is missing. Cannot enforce "
+                "the bring-back constraint."
+            )
+            return [], empty_exposures
+
+        offensive_ids = {
+            team: [
+                i for i in ids
+                if positions[i] in ["QB", "RB", "WR", "TE"]
+            ]
+            for team, ids in team_ids.items()
+        }
+
+        team_opponents = {}
+
+        for team, ids in offensive_ids.items():
+
+            if not ids:
+                continue
+
+            detected = {
+                get_opponent(
+                    team,
+                    players.iloc[i]["game_info"]
+                )
+                for i in ids
+            }
+
+            if None in detected or len(detected) != 1:
+                st.error(
+                    f"Unable to verify opponent for {team}."
+                )
+                return [], empty_exposures
+
+            team_opponents[team] = next(iter(detected))
+
+        qualifying_stacks = []
+        compliant_stacks = []
+
+        for l in range(count):
+
+            for team, ids in offensive_ids.items():
+
+                if len(ids) < bringback_stack_size:
+                    continue
+
+                opponent = team_opponents[team]
+
+                opponent_ids = offensive_ids.get(
+                    opponent, []
+                )
+
+                team_count = sum(
+                    y[l, i] for i in ids
+                )
+
+                opponent_count = sum(
+                    y[l, i] for i in opponent_ids
+                )
+
+                has_stack = model.NewBoolVar(
+                    f"offensive_stack_{l}_{team}"
+                )
+
+                model.Add(
+                    team_count >= bringback_stack_size
+                ).OnlyEnforceIf(has_stack)
+
+                model.Add(
+                    team_count < bringback_stack_size
+                ).OnlyEnforceIf(has_stack.Not())
+
+                has_bringback = model.NewBoolVar(
+                    f"has_bringback_{l}_{team}"
+                )
+
+                model.Add(
+                    opponent_count >= 1
+                ).OnlyEnforceIf(has_bringback)
+
+                model.Add(
+                    opponent_count == 0
+                ).OnlyEnforceIf(has_bringback.Not())
+
+                compliant = model.NewBoolVar(
+                    f"compliant_stack_{l}_{team}"
+                )
+
+                model.Add(compliant <= has_stack)
+
+                model.Add(compliant <= has_bringback)
+
+                model.Add(
+                    compliant >=
+                    has_stack + has_bringback - 1
+                )
+
+                qualifying_stacks.append(has_stack)
+                compliant_stacks.append(compliant)
+
+        model.Add(
+            100 * sum(compliant_stacks)
+            >= bringback_compliance
+            * sum(qualifying_stacks)
+        )
+
     # GPP objective and controlled diversification.
     rng = np.random.default_rng(20261224)
 
