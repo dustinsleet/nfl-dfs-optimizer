@@ -151,141 +151,26 @@ def build_projections(df, weights, role_weight, ceiling_multiplier):
     d["value"] = (d["projection"] / (d["salary"].replace(0, np.nan) / 1000)).round(2)
     return d
 
-def solve_lineup(players, salary_cap, min_salary, max_from_team, stack_mode,
-                 objective_mode, own_weight, ceiling_weight, excluded_ids, previous_lineups, required_ids):
-    # DraftKings Classic roster slots: QB, RB, RB, WR, WR, WR, TE, FLEX, DST
-    slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
-    n = len(players)
-    model = cp_model.CpModel()
-    x = {(i,s): model.NewBoolVar(f"x_{i}_{s}") for i in range(n) for s in slots}
-
-    eligible = {
-        "QB": ["QB"], "RB1": ["RB"], "RB2": ["RB"],
-        "WR1": ["WR"], "WR2": ["WR"], "WR3": ["WR"],
-        "TE": ["TE"], "FLEX": ["RB","WR","TE"], "DST": ["DST"]
-    }
-    for s in slots:
-        for i in range(n):
-            if players.iloc[i]["position"] not in eligible[s]:
-                model.Add(x[i,s] == 0)
-
-        model.Add(sum(x[i,s] for i in range(n) if players.iloc[i]["position"] in eligible[s]) == 1)
-    for i in range(n):
-        model.Add(sum(x[i,s] for s in slots) <= 1)
-
-    salary_expr = sum(int(players.iloc[i]["salary"]) * x[i,s] for i in range(n) for s in slots)
-    model.Add(salary_expr <= salary_cap)
-    model.Add(salary_expr >= min_salary)
-
-    teams = players["team"].fillna("").astype(str).unique()
-    for team in teams:
-        model.Add(sum(x[i,s] for i in range(n) if str(players.iloc[i]["team"]) == team for s in slots) <= max_from_team)
-
-    for pid in excluded_ids:
-        if pid in players.index:
-            model.Add(sum(x[pid,s] for s in slots) == 0)
-
-    for pid in required_ids:
-        if pid in players.index:
-            model.Add(sum(x[pid,s] for s in slots) == 1)
-
-    # Exclude every previously generated 9-player combination to force uniqueness.
-    for prior in previous_lineups:
-        model.Add(sum(x[i,s] for i in prior for s in slots) <= 7)
-
-    # Require the selected QB to have at least one teammate WR or TE.
-    if stack_mode != "No stack requirement":
-        for i in range(n):
-            if players.iloc[i]["position"] == "QB":
-                team = str(players.iloc[i]["team"])
-                qb = x[i, "QB"]
-
-                passcatchers = [
-                    j for j in range(n)
-                    if str(players.iloc[j]["team"]) == team
-                    and players.iloc[j]["position"] in ["WR", "TE"]
-                ]
-
-                if passcatchers:
-                    model.Add(
-                        sum(
-                            x[j, s]
-                            for j in passcatchers
-                            for s in ["WR1", "WR2", "WR3", "TE", "FLEX"]
-                        ) >= qb
-                    )
-                else:
-                    model.Add(qb == 0)
-
-    # Integer-scaled objective: projected points plus modest GPP upside/leverage terms.
-    scores = []
-    for i in range(n):
-        p = players.iloc[i]
-        projection = float(p["projection"])
-        ceiling = float(p["ceiling"])
-        ownership = float(p["ownership"])
-        score = projection
-        if objective_mode == "GPP ceiling":
-            score += ceiling_weight * max(0, ceiling - projection)
-            score -= own_weight * (ownership / 100.0) * projection * 0.15
-        scores.append(int(round(score * 100)))
-    model.Maximize(sum(scores[i] * x[i,s] for i in range(n) for s in slots))
-
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 20.0
-    solver.parameters.num_search_workers = 8
-    status = solver.Solve(model)
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return None
-    lineup = {}
-    for s in slots:
-        for i in range(n):
-            if solver.Value(x[i,s]):
-                lineup[s] = int(players.index[i])
-                break
-    return lineup
-
-
-def validate_exposures(df, count, max_exposure):
-    errors = []
-    warnings = []
-
-    minimums = pd.to_numeric(df["min_exposure"], errors="coerce").fillna(0)
-    maximums = pd.to_numeric(df["max_exposure"], errors="coerce").fillna(100)
-    excluded = df["exclude"].fillna(False).astype(bool)
-
-    if (minimums > maximums).any():
-        errors.append("One or more players have a minimum exposure above their maximum.")
-
-    if (minimums > max_exposure).any():
-        errors.append("One or more player minimums exceed the global maximum exposure.")
-
-    if ((minimums > 0) & excluded).any():
-        errors.append("One or more excluded players have a positive minimum exposure.")
-
-    qb_minimum_appearances = sum(
-        math.ceil(count * value / 100)
-        for value in minimums[df["position"] == "QB"]
-    )
-
-    if qb_minimum_appearances > count:
-        errors.append(
-            "QB minimum exposure requirements exceed the available QB slots."
-        )
-
-    total_minimum_appearances = sum(
-        math.ceil(count * value / 100)
-        for value in minimums
-    )
-
-    if total_minimum_appearances > count * 9:
-        errors.append("Total minimum exposure requirements exceed available roster spots.")
-
-    return errors, warnings
 
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight):
+
     players = df.reset_index(drop=True).copy()
+    n = len(players)
+
+    slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
+
+    eligible = {
+        "QB": ["QB"],
+        "RB1": ["RB"],
+        "RB2": ["RB"],
+        "WR1": ["WR"],
+        "WR2": ["WR"],
+        "WR3": ["WR"],
+        "TE": ["TE"],
+        "FLEX": ["RB", "WR", "TE"],
+        "DST": ["DST"]
+    }
 
     if "min_exposure" not in players.columns:
         players["min_exposure"] = 0
@@ -293,109 +178,119 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
     if "max_exposure" not in players.columns:
         players["max_exposure"] = 100
 
-    exposure_limits = {
-        i: min(100, max(0, float(players.iloc[i]["max_exposure"])))
-        for i in range(len(players))
-    }
-    minimum_exposures = {
-        i: math.ceil(count * max(0, float(players.iloc[i]["min_exposure"])) / 100)
-        for i in range(len(players))
-    }
-    maximum_exposures = {
-        i: min(count, math.floor(count * min(exposure_limits[i], max_exposure) / 100))
-        for i in range(len(players))
-    }
-    exposures = {i: 0 for i in range(len(players))}
-    results = []
-    seen = set()
-    slots = ["QB", "RB1", "RB2", "WR1", "WR2", "WR3", "TE", "FLEX", "DST"]
+    minimum_exposures = {}
+    maximum_exposures = {}
 
-    for k in range(count):
-        excluded = {i for i, v in exposures.items() if v >= maximum_exposures[i]}
+    for i in range(n):
+        minimum_pct = float(players.iloc[i]["min_exposure"])
+        maximum_pct = min(
+            100,
+            float(players.iloc[i]["max_exposure"]),
+            float(max_exposure)
+        )
 
-        candidate = players.copy()
-        if k > 0:
-            rng = np.random.default_rng(20261217 + k)
+        minimum_exposures[i] = math.ceil(count * minimum_pct / 100)
+        maximum_exposures[i] = math.floor(count * maximum_pct / 100)
 
-            variations = np.select(
-                [
-                    candidate["position"] == "DST",
-                    candidate["salary"] <= 4500,
-                    candidate["salary"] <= 6000,
-                ],
-                [0.10, 0.10, 0.05],
-                default=0.01,
+        if minimum_exposures[i] > maximum_exposures[i]:
+            return [], {i: 0 for i in range(n)}
+
+    if sum(minimum_exposures.values()) > count * 9:
+        return [], {i: 0 for i in range(n)}
+
+    model = cp_model.CpModel()
+
+    # y selects a player for a particular lineup.
+    y = {
+        (l, i): model.NewBoolVar(f"player_{l}_{i}")
+        for l in range(count)
+        for i in range(n)
+    }
+
+    # x assigns that player to a specific roster slot.
+    x = {
+        (l, i, s): model.NewBoolVar(f"slot_{l}_{i}_{s}")
+        for l in range(count)
+        for i in range(n)
+        for s in slots
+    }
+
+    # Every lineup must have exactly one player in every slot.
+    for l in range(count):
+        for s in slots:
+            model.Add(
+                sum(
+                    x[l, i, s]
+                    for i in range(n)
+                    if players.iloc[i]["position"] in eligible[s]
+                ) == 1
             )
 
-            adjustments = rng.uniform(
-                1 - variations,
-                1 + variations
+        # A player can occupy only one roster slot per lineup.
+        for i in range(n):
+            model.Add(
+                sum(x[l, i, s] for s in slots) == y[l, i]
             )
 
-            candidate["projection"] = candidate["projection"] * adjustments
-
-        penalty_rates = np.select(
-            [
-                candidate["position"] == "DST",
-                candidate["salary"] <= 4500,
-                candidate["salary"] <= 6000,
-            ],
-            [0.06, 0.06, 0.03],
-            default=0.01,
+        # Salary constraints.
+        salary = sum(
+            int(players.iloc[i]["salary"]) * y[l, i]
+            for i in range(n)
         )
+        model.Add(salary <= salary_cap)
+        model.Add(salary >= min_salary)
 
-        exposure_rates = np.array([
-            exposures[i] / count for i in range(len(candidate))
-        ])
+        # Maximum players from one team.
+        for team in players["team"].fillna("").astype(str).unique():
+            model.Add(
+                sum(
+                    y[l, i]
+                    for i in range(n)
+                    if str(players.iloc[i]["team"]) == team
+                ) <= max_from_team
+            )
 
-        candidate["projection"] = candidate["projection"] * (
-            1 - penalty_rates * exposure_rates
-        )
+        # Require QB + teammate WR/TE stack when selected.
+        if stack_mode != "No stack requirement":
+            for i in range(n):
+                if players.iloc[i]["position"] == "QB":
+                    team = str(players.iloc[i]["team"])
 
-        previous_lineups = [
-            {int(p["_player_index"]) for p in lineup}
-            for lineup in results
-        ]
+                    teammates = [
+                        j for j in range(n)
+                        if str(players.iloc[j]["team"]) == team
+                        and players.iloc[j]["position"] in ["WR", "TE"]
+                    ]
 
-        candidate["_player_index"] = range(len(candidate))
+                    if teammates:
+                        model.Add(
+                            sum(
+                                y[l, j] for j in teammates
+                            ) >= y[l, i]
+                        )
+                    else:
+                        model.Add(y[l, i] == 0)
 
-        remaining_lineups = count - k
+    # HARD portfolio-wide minimum and maximum exposures.
+    for i in range(n):
+        total_appearances = sum(y[l, i] for l in range(count))
 
-        required_ids = {
-            i for i in range(len(players))
-            if exposures[i] < minimum_exposures[i]
-            and minimum_exposures[i] - exposures[i] >= remaining_lineups
-        }
+        model.Add(total_appearances >= minimum_exposures[i])
+        model.Add(total_appearances <= maximum_exposures[i])
 
-        lineup = solve_lineup(
-            candidate, salary_cap, min_salary, max_from_team,
-            stack_mode, objective_mode, own_weight, ceiling_weight,
-            excluded, previous_lineups, required_ids
-        )
+    # Every pair of lineups must differ by at least two players.
+    for l1 in range(count):
+        for l2 in range(l1 + 1, count):
+            overlap = []
 
-        if lineup is None:
-            print(f"Optimizer stopped at lineup {k + 1}.")
-            print(f"Required players: {required_ids}")
-            print(f"Remaining lineups: {remaining_lineups}")
-            break
+            for i in range(n):
+                both = model.NewBoolVar(f"overlap_{l1}_{l2}_{i}")
+                model.Add(both <= y[l1, i])
+                model.Add(both <= y[l2, i])
+                model.Add(both >= y[l1, i] + y[l2, i] - 1)
+                overlap.append(both)
 
-        key = tuple(sorted(lineup.values()))
-        if key in seen:
-            break
-        seen.add(key)
-
-        selected = []
-        for slot in slots:
-            idx = lineup[slot]
-            exposures[idx] += 1
-            row = players.iloc[idx].to_dict()
-            row["_player_index"] = idx
-            row["roster_slot"] = slot
-            selected.append(row)
-
-        results.append(selected)
-
-    return results, exposures
+            model.Add(sum(overlap) <= 7)
 
 
 with st.sidebar:
