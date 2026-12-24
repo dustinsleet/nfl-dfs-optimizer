@@ -1085,7 +1085,8 @@ if uploaded:
                         stack_mode,
                         objective_mode,
                         own_weight,
-                        ceiling_weight
+                        ceiling_weight,
+                        max_qb_dst_conflict
                     )
 
                 if len(lineups) != lineup_count:
@@ -1094,24 +1095,98 @@ if uploaded:
                         "No lineups will be exported."
                     )
                 else:
+
+                    conflict_flags = []
+
+                    for lineup in lineups:
+
+                        qb = next(
+                            p for p in lineup
+                            if p["position"] == "QB"
+                        )
+
+                        dst = next(
+                            p for p in lineup
+                            if p["position"] == "DST"
+                        )
+
+                        opponent = get_opponent(
+                            qb["team"],
+                            qb.get("game_info", "")
+                        )
+
+                        if opponent is None:
+                            conflict_flags.append(None)
+                        else:
+                            conflict_flags.append(
+                                opponent == dst["team"]
+                            )
+
+                    conflict_count = sum(
+                        flag is True
+                        for flag in conflict_flags
+                    )
+
+                    max_conflicts = math.floor(
+                        lineup_count
+                        * max_qb_dst_conflict / 100
+                    )
+
+                    if max_qb_dst_conflict < 100:
+
+                        if (
+                            None in conflict_flags
+                            or conflict_count > max_conflicts
+                        ):
+                            st.error(
+                                "QB/DST conflict verification failed. "
+                                "No lineups will be exported."
+                            )
+                            st.stop()
+
                     st.success(
                         f"Generated {len(lineups)} unique lineups. "
                         "All exposure requirements satisfied."
                     )
 
+                    if None in conflict_flags:
+                        st.warning(
+                            "Some QB/DST matchups could not be verified."
+                        )
+                    else:
+                        st.info(
+                            f"Opposing QB/DST combinations: "
+                            f"{conflict_count}/{lineup_count} "
+                            f"({conflict_count / lineup_count * 100:.0f}%). "
+                            f"Maximum allowed: {max_conflicts}."
+                        )
+
                     export_rows = []
                     summary = []
 
                     for num, lineup in enumerate(lineups, 1):
-                        total_salary = sum(int(p["salary"]) for p in lineup)
-                        total_proj = sum(float(p["projection"]) for p in lineup)
-                        total_ceil = sum(float(p["ceiling"]) for p in lineup)
+                        total_salary = sum(
+                            int(p["salary"]) for p in lineup
+                        )
+                        total_proj = sum(
+                            float(p["projection"]) for p in lineup
+                        )
+                        total_ceil = sum(
+                            float(p["ceiling"]) for p in lineup
+                        )
+
+                        conflict = conflict_flags[num - 1]
 
                         summary.append({
                             "Lineup": num,
                             "Salary": total_salary,
                             "Projection": round(total_proj, 2),
-                            "Ceiling": round(total_ceil, 2)
+                            "Ceiling": round(total_ceil, 2),
+                            "Opposing QB/DST": (
+                                "Unknown" if conflict is None
+                                else "Yes" if conflict
+                                else "No"
+                            )
                         })
 
                         for p in lineup:
