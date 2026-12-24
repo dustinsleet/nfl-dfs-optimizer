@@ -843,7 +843,17 @@ if uploaded:
                 st.caption("No players currently excluded.")
         data = build_projections(data, (season_weight, recent_weight), role_weight, ceiling_multiplier)
 
+        auto_excluded = data["projection"] < min_player_projection
+
+        st.caption(
+            f"{int((auto_excluded & ~data['exclude']).sum())} additional players "
+            f"automatically excluded below {min_player_projection:.1f} projected points."
+        )
+
         if st.button("Generate lineups", type="primary", use_container_width=True):
+            data = data.copy()
+            data["exclude"] = data["exclude"] | auto_excluded
+
             validation_errors, validation_warnings = validate_exposures(
                 data, lineup_count, max_exposure
             )
