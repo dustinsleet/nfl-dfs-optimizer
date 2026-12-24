@@ -882,49 +882,157 @@ if uploaded:
 
         filtered_data = data.loc[player_mask].copy()
 
-        st.caption(f"Showing {len(filtered_data)} of {len(data)} players.")
-
-        edit_cols = ["name", "position", "team", "salary", "projection", "manual_projection", "min_exposure", "max_exposure", "exclude"]
-        editable_data = filtered_data[edit_cols].copy()
-
-        edited_data = st.data_editor(
-            editable_data,
-            use_container_width=True,
-            hide_index=True,
-            disabled=["name", "position", "team", "salary", "projection"],
-            column_config={
-                "manual_projection": st.column_config.NumberColumn(
-                    "Manual Projection",
-                    help="Custom projection. Leave blank to use calculated projection.",
-                    min_value=0.0,
-                    max_value=60.0,
-                    step=0.5,
-                ),
-                "min_exposure": st.column_config.NumberColumn(
-                    "Min Exposure %",
-                    min_value=0,
-                    max_value=100,
-                    step=5,
-                ),
-                "max_exposure": st.column_config.NumberColumn(
-                    "Max Exposure %",
-                    min_value=0,
-                    max_value=100,
-                    step=5,
-                ),
-                "exclude": st.column_config.CheckboxColumn(
-                    "Exclude",
-                    help="Check to remove this player from lineup consideration.",
-                    default=False,
-                ),
-            }
+        st.caption(
+            f"Showing {len(filtered_data)} of {len(data)} players."
         )
 
-        data.loc[edited_data.index, "manual_projection"] = edited_data["manual_projection"]
-        data.loc[edited_data.index, "min_exposure"] = edited_data["min_exposure"]
-        data.loc[edited_data.index, "max_exposure"] = edited_data["max_exposure"]
-        data.loc[edited_data.index, "exclude"] = edited_data["exclude"]
-        st.session_state["player_editor_data"] = data.copy()
+        st.info(
+            "Make multiple edits or exclusions, then tap "
+            "Apply player changes before switching filters "
+            "or generating lineups."
+        )
+
+        edit_cols = [
+            "name", "position", "team", "salary",
+            "projection", "manual_projection",
+            "min_exposure", "max_exposure"
+        ]
+
+        editable_data = filtered_data[edit_cols].copy()
+
+        player_labels = {
+            i: (
+                f"{row['name']} | {row['position']} | "
+                f"{row['team']} | ${int(row['salary']):,}"
+            )
+            for i, row in data.iterrows()
+        }
+
+        player_options = sorted(
+            player_labels,
+            key=lambda i: player_labels[i].lower()
+        )
+
+        current_exclusions = data.index[
+            data["exclude"] == True
+        ].tolist()
+
+        editor_revision = st.session_state.get(
+            "editor_revision", 0
+        )
+
+        editor_key = (
+            f"{hash(player_signature)}_"
+            f"{position_filter}_{team_filter}_"
+            f"{salary_filter}_{editor_revision}"
+        )
+
+        with st.form(
+            key=f"player_edit_form_{editor_key}"
+        ):
+
+            st.subheader("Bulk player exclusions")
+
+            selected_exclusions = st.multiselect(
+                "Search and select players to exclude",
+                options=player_options,
+                default=current_exclusions,
+                format_func=lambda i: player_labels[i],
+                key=f"bulk_exclusions_{editor_key}"
+            )
+
+            st.caption(
+                "Remove a player from this list "
+                "to make them eligible again."
+            )
+
+            st.subheader("Projections and exposures")
+
+            edited_data = st.data_editor(
+                editable_data,
+                use_container_width=True,
+                hide_index=True,
+                key=f"player_table_{editor_key}",
+                disabled=[
+                    "name", "position", "team",
+                    "salary", "projection"
+                ],
+                column_config={
+                    "manual_projection":
+                        st.column_config.NumberColumn(
+                            "Manual Projection",
+                            help=(
+                                "Leave blank to use "
+                                "calculated projection."
+                            ),
+                            min_value=0.0,
+                            max_value=60.0,
+                            step=0.5
+                        ),
+                    "min_exposure":
+                        st.column_config.NumberColumn(
+                            "Min Exposure %",
+                            min_value=0,
+                            max_value=100,
+                            step=5
+                        ),
+                    "max_exposure":
+                        st.column_config.NumberColumn(
+                            "Max Exposure %",
+                            min_value=0,
+                            max_value=100,
+                            step=5
+                        )
+                }
+            )
+
+            apply_changes = st.form_submit_button(
+                "Apply player changes",
+                type="primary",
+                use_container_width=True
+            )
+
+        if apply_changes:
+
+            for column in [
+                "manual_projection",
+                "min_exposure",
+                "max_exposure"
+            ]:
+                data.loc[
+                    edited_data.index, column
+                ] = edited_data[column]
+
+            data["exclude"] = data.index.isin(
+                selected_exclusions
+            )
+
+            data = build_projections(
+                data,
+                (season_weight, recent_weight),
+                role_weight,
+                ceiling_multiplier
+            )
+
+            st.session_state[
+                "player_editor_data"
+            ] = data.copy()
+
+            st.session_state[
+                "editor_revision"
+            ] = editor_revision + 1
+
+            st.session_state[
+                "player_changes_saved"
+            ] = True
+
+            st.rerun()
+
+        if st.session_state.pop(
+            "player_changes_saved", False
+        ):
+            st.success("Player changes saved.")
+
         excluded_players = data[data["exclude"] == True]
 
         with st.expander(f"View excluded players ({len(excluded_players)})"):
