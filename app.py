@@ -1217,7 +1217,9 @@ if uploaded:
                         objective_mode,
                         own_weight,
                         ceiling_weight,
-                        max_qb_dst_conflict
+                        max_qb_dst_conflict,
+                        bringback_stack_size,
+                        bringback_compliance
                     )
 
                 if len(lineups) != lineup_count:
@@ -1292,8 +1294,110 @@ if uploaded:
                             f"Maximum allowed: {max_conflicts}."
                         )
 
+                    # Verify offensive stack bring-backs.
+                    bringback_flags = []
+                    total_stacks = 0
+                    successful_stacks = 0
+                    unknown_stacks = 0
+
+                    for lineup in lineups:
+
+                        offense = [
+                            p for p in lineup
+                            if p["position"] != "DST"
+                        ]
+
+                        offensive_teams = {}
+
+                        for p in offense:
+                            team = p["team"]
+
+                            offensive_teams[team] = (
+                                offensive_teams.get(team, 0) + 1
+                            )
+
+                        lineup_stacks = 0
+                        lineup_successes = 0
+                        lineup_unknown = 0
+
+                        for team, size in offensive_teams.items():
+
+                            if size < bringback_stack_size:
+                                continue
+
+                            lineup_stacks += 1
+
+                            team_player = next(
+                                p for p in offense
+                                if p["team"] == team
+                            )
+
+                            opponent = get_opponent(
+                                team,
+                                team_player.get("game_info", "")
+                            )
+
+                            if opponent is None:
+                                lineup_unknown += 1
+                            elif offensive_teams.get(opponent, 0) > 0:
+                                lineup_successes += 1
+
+                        total_stacks += lineup_stacks
+                        successful_stacks += lineup_successes
+                        unknown_stacks += lineup_unknown
+
+                        if lineup_unknown > 0:
+                            bringback_flags.append("Unknown")
+                        elif lineup_stacks == 0:
+                            bringback_flags.append("N/A")
+                        else:
+                            bringback_flags.append(
+                                f"{lineup_successes}/{lineup_stacks}"
+                            )
+
+                    actual_compliance = (
+                        100 * successful_stacks / total_stacks
+                        if total_stacks > 0
+                        else 100.0
+                    )
+
+                    if bringback_compliance > 0:
+
+                        if (
+                            unknown_stacks > 0
+                            or 100 * successful_stacks
+                            < bringback_compliance * total_stacks
+                        ):
+                            st.error(
+                                "Bring-back verification failed. "
+                                "No lineups will be exported."
+                            )
+                            st.stop()
+
+                    if unknown_stacks > 0:
+                        st.warning(
+                            "Some bring-back matchups "
+                            "could not be verified."
+                        )
+
+                    elif total_stacks == 0:
+                        st.info(
+                            "No offensive stacks reached "
+                            "the selected stack size."
+                        )
+
+                    else:
+                        st.info(
+                            f"Offensive stack bring-backs: "
+                            f"{successful_stacks}/{total_stacks} "
+                            f"({actual_compliance:.1f}%). "
+                            f"Minimum required: "
+                            f"{bringback_compliance}%."
+                        )
+
                     export_rows = []
                     summary = []
+
 
                     for num, lineup in enumerate(lineups, 1):
                         total_salary = sum(
@@ -1313,6 +1417,7 @@ if uploaded:
                             "Salary": total_salary,
                             "Projection": round(total_proj, 2),
                             "Ceiling": round(total_ceil, 2),
+                            "Bring-backs": bringback_flags[num - 1],
                             "Opposing QB/DST": (
                                 "Unknown" if conflict is None
                                 else "Yes" if conflict
