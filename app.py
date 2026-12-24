@@ -265,9 +265,11 @@ def get_opponent(team, game_info):
 
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight,
-                 max_qb_dst_conflict):
+                 max_qb_dst_conflict, bringback_stack_size,
+                 bringback_compliance):
 
     import time
+
 
 
     started = time.monotonic()
@@ -732,7 +734,25 @@ with st.sidebar:
         f"of {lineup_count} lineups may contain opposing QB/DST."
     )
 
+    bringback_stack_size = st.selectbox(
+        "Offensive stack size requiring bring-back",
+        options=[2, 3, 4],
+        index=1
+    )
+
+    bringback_compliance = st.slider(
+        "Minimum bring-back compliance (%)",
+        0, 100, 90, step=5
+    )
+
+    st.caption(
+        f"At least {bringback_compliance}% of stacks "
+        f"with {bringback_stack_size}+ offensive players "
+        "must include an opposing offensive player."
+    )
+
     min_player_projection = st.number_input(
+
         "Minimum player projection",
         min_value=0.0,
         max_value=20.0,
