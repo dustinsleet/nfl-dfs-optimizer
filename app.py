@@ -228,6 +228,10 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
 
         # A player can occupy only one roster slot per lineup.
         for i in range(n):
+            for s in slots:
+                if players.iloc[i]["position"] not in eligible[s]:
+                    model.Add(x[l, i, s] == 0)
+
             model.Add(
                 sum(x[l, i, s] for s in slots) == y[l, i]
             )
@@ -290,12 +294,83 @@ def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                 model.Add(both >= y[l1, i] + y[l2, i] - 1)
                 overlap.append(both)
 
+
             model.Add(sum(overlap) <= 7)
+
+    # Build objective using projections, ceiling, and ownership.
+    rng = np.random.default_rng(20261224)
+    objective_terms = []
+
+    for l in range(count):
+        for i in range(n):
+            p = players.iloc[i]
+
+            projection = float(p["projection"])
+            ceiling = float(p["ceiling"])
+            ownership = float(p["ownership"])
+
+            score = projection
+
+            if objective_mode == "GPP ceiling":
+                score += ceiling_weight * max(0, ceiling - projection)
+                score -= own_weight * (ownership / 100.0) * projection * 0.15
+
+            variation = rng.uniform(0.985, 1.015)
+            score = int(round(score * variation * 100))
+
+            objective_terms.append(score * y[l, i])
+
+    model.Maximize(sum(objective_terms))
+
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = 120.0
+    solver.parameters.num_search_workers = 8
+
+    status = solver.Solve(model)
+
+    if status == cp_model.INFEASIBLE:
+        st.error("No portfolio can satisfy all of your current constraints.")
+        return [], {i: 0 for i in range(n)}
+
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        st.error("The solver could not find a valid portfolio within its limits. Your settings may still be feasible.")
+        return [], {i: 0 for i in range(n)}
+
+    results = []
+    exposures = {i: 0 for i in range(n)}
+
+    for l in range(count):
+        selected = []
+
+        for s in slots:
+            for i in range(n):
+                if solver.Value(x[l, i, s]):
+                    row = players.iloc[i].to_dict()
+                    row["_player_index"] = i
+                    row["roster_slot"] = s
+                    selected.append(row)
+                    exposures[i] += 1
+                    break
+
+        results.append(selected)
+
+    # Final exposure verification before returning any lineups.
+    for i in range(n):
+        if not minimum_exposures[i] <= exposures[i] <= maximum_exposures[i]:
+            st.error(f"Exposure verification failed for {players.iloc[i]['name']}.")
+            return [], {j: 0 for j in range(n)}
+
+    if len(results) != count:
+        st.error("The requested number of lineups was not generated.")
+        return [], {i: 0 for i in range(n)}
+
+    return results, exposures
 
 
 with st.sidebar:
+
     st.header("Optimizer settings")
-    lineup_count = st.slider("Number of lineups", 20, 150, 20, step=10)
+    lineup_count = st.slider("Number of lineups", 20, 30, 20, step=10)
     salary_cap = st.number_input("Salary cap ($)", min_value=40000, max_value=60000, value=50000, step=500)
     min_salary = st.number_input("Minimum salary used ($)", min_value=0, max_value=50000, value=48000, step=500)
     max_from_team = st.slider("Maximum players from one team", 1, 9, 4)
