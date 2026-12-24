@@ -266,10 +266,9 @@ def get_opponent(team, game_info):
 def make_lineups(df, count, salary_cap, min_salary, max_from_team, max_exposure,
                  stack_mode, objective_mode, own_weight, ceiling_weight,
                  max_qb_dst_conflict, bringback_stack_size,
-                 bringback_compliance):
+                 bringback_compliance, outcome_variability):
 
     import time
-
 
 
     started = time.monotonic()
@@ -862,7 +861,30 @@ with st.sidebar:
         "must include an opposing offensive player."
     )
 
+    outcome_variability = st.slider(
+        "Player outcome variability (%)",
+        min_value=0,
+        max_value=50,
+        value=30,
+        step=5,
+        help=(
+            "Higher variability gives similarly projected "
+            "players more opportunities to enter lineups. "
+            "QB and RB receive less variability than "
+            "WR, TE and DST."
+        )
+    )
+
+    st.caption(
+        f"QB: ±{outcome_variability * 0.5:.1f}% | "
+        f"RB: ±{outcome_variability * 2 / 3:.1f}% | "
+        f"WR: ±{outcome_variability:.1f}% | "
+        f"TE: ±{outcome_variability:.1f}% | "
+        f"DST: ±{outcome_variability * 7 / 6:.1f}%"
+    )
+
     min_player_projection = st.number_input(
+
 
         "Minimum player projection",
         min_value=0.0,
